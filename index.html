@@ -37,6 +37,7 @@
   .offres button{border:none;background:transparent;padding:6px 14px;border-radius:6px;font-weight:600;font-size:13px;cursor:pointer;color:var(--muted)}
   .offres button.actif[data-offre="plus"]{background:var(--plus-bg);color:var(--plus-fg)}
   .offres button.actif[data-offre="lite"]{background:var(--lite-bg);color:var(--lite-fg)}
+  .offres button.actif[data-offre="typeu"]{background:var(--typeu-bg);color:var(--typeu-fg)}
   .spacer{flex:1}
   .btn{border:1px solid var(--border);background:var(--panel);color:var(--fg);padding:7px 14px;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer}
   .btn:hover{border-color:var(--accent)}
@@ -86,6 +87,7 @@
   <label>Offre</label>
   <div class="offres" id="offres-connexion" style="width:100%">
     <button data-offre="plus" style="flex:1">SSIAPilot+</button>
+    <button data-offre="typeu" style="flex:1">Type U</button>
     <button data-offre="lite" style="flex:1">SSIAPilot Lite</button>
   </div>
   <label>E-mail</label>
@@ -101,6 +103,7 @@
     <h1>Tableau de bord SSIAPilot</h1>
     <div class="offres" id="offres-app">
       <button data-offre="plus">SSIAPilot+</button>
+      <button data-offre="typeu">Type U</button>
       <button data-offre="lite">SSIAPilot Lite</button>
     </div>
     <div class="spacer"></div>
@@ -165,6 +168,13 @@ let offre = 'plus';
 let sb = null;
 let codeEnEdition = null; // code de la licence en cours de modification, ou null = création
 
+// L'onglet « Type U » n'a pas de projet Supabase à lui : SSIAPilot+ Type U utilise le même
+// projet que SSIAPilot+ (voir formatFormule plus bas). C'est donc juste un filtre d'affichage
+// sur les mêmes données ; backendDe() dit quel projet/quelle session utiliser réellement.
+function backendDe(o){
+  return o === 'lite' ? 'lite' : 'plus';
+}
+
 function creerClientSupabase(o){
   return supabase.createClient(OFFRES[o].url, OFFRES[o].cle, { auth: { persistSession: true, storageKey: 'sb-dashboard-' + o } });
 }
@@ -178,7 +188,7 @@ function majBoutonsOffre(){
 async function choisirOffre(o){
   offre = o;
   majBoutonsOffre();
-  sb = creerClientSupabase(o);
+  sb = creerClientSupabase(backendDe(o));
   const { data: { session } } = await sb.auth.getSession();
   if (session) { afficherApp(); chargerTout(); }
   else { afficherConnexion(); }
@@ -260,11 +270,19 @@ async function chargerLicences(){
     document.getElementById('compte-licences').textContent = '';
     return;
   }
-  derniereListeLicences = data || [];
-  document.getElementById('compte-licences').textContent = `(${data.length})`;
-  if (!data.length) { zone.innerHTML = '<div class="vide">Aucun client pour l\'instant. Clique sur « + Nouveau client ».</div>'; return; }
+  // Sur l'onglet « Type U », on ne change pas de projet Supabase (voir backendDe) : on filtre
+  // juste, parmi les clients SSIAPilot+, ceux dont la formule mentionne « Type U ».
+  const liste = offre === 'typeu' ? (data || []).filter(l => /type\s*u/i.test(l.formule || '')) : (data || []);
+  derniereListeLicences = liste;
+  document.getElementById('compte-licences').textContent = `(${liste.length})`;
+  if (!liste.length) {
+    zone.innerHTML = offre === 'typeu'
+      ? '<div class="vide">Aucun client Type U pour l\'instant. Un client Type U se crée depuis l\'onglet SSIAPilot+ ou ici, avec « Type U » dans sa formule.</div>'
+      : '<div class="vide">Aucun client pour l\'instant. Clique sur « + Nouveau client ».</div>';
+    return;
+  }
 
-  const lignes = data.map(l => {
+  const lignes = liste.map(l => {
     const badges = [];
     if (!l.active) badges.push('<span class="badge crit">Désactivé</span>');
     else if (!l.appareil_id) badges.push('<span class="badge warn">Non activé</span>');
@@ -364,6 +382,9 @@ function ouvrirFiche(code){
     document.getElementById('titre-fiche').textContent = 'Nouveau client';
     document.getElementById('sous-titre-fiche').textContent = 'Le code d\'activation est généré automatiquement.';
     champs.forEach(c => document.getElementById('f-'+c).value = '');
+    // Depuis l'onglet Type U, on pré-remplit la formule pour que le nouveau client soit
+    // immédiatement reconnu comme Type U (badge + filtre), sans empêcher de la modifier.
+    if (offre === 'typeu') document.getElementById('f-formule').value = 'Type U';
   }
   document.getElementById('overlay-fiche').hidden = false;
 }
