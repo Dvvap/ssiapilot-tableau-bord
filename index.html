@@ -14,6 +14,7 @@
     --crit-bg:#fde8e8; --crit-fg:#b42318;
     --lite-bg:#eef2ef; --lite-fg:#3c5c4c;
     --plus-bg:#e7eef8; --plus-fg:#1d4f8f;
+    --typeu-bg:#f1e9fb; --typeu-fg:#6b3fa0;
   }
   @media (prefers-color-scheme: dark){
     :root{
@@ -24,6 +25,7 @@
       --crit-bg:#3a1414; --crit-fg:#f28b85;
       --lite-bg:#1e2a24; --lite-fg:#a9c9b8;
       --plus-bg:#17263b; --plus-fg:#9dc0ec;
+      --typeu-bg:#2a1f3d; --typeu-fg:#c9a6e8;
     }
   }
   *{box-sizing:border-box}
@@ -55,6 +57,7 @@
   .badge.ok{background:var(--ok-bg);color:var(--ok-fg)}
   .badge.warn{background:var(--warn-bg);color:var(--warn-fg)}
   .badge.crit{background:var(--crit-bg);color:var(--crit-fg)}
+  .badge.typeu{background:var(--typeu-bg);color:var(--typeu-fg)}
   .actions{display:flex;gap:6px;flex-wrap:wrap}
   .actions .btn{padding:4px 9px;font-size:12px}
   #connexion{max-width:380px;margin:80px auto;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:28px}
@@ -235,6 +238,17 @@ function formatMontant(m){
 function echapper(s){
   return (s ?? '').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+/// SSIAPilot+ Type U utilise le même projet Supabase que SSIAPilot+ (voir
+/// ConfigSync) : ces clients apparaissent ici, dans l'onglet « SSIAPilot+ »,
+/// mélangés aux autres. Pour les repérer d'un coup d'œil, on met en valeur
+/// la formule dès qu'elle mentionne « Type U » (saisie libre dans la fiche
+/// client, bouton « Modifier »).
+function formatFormule(f){
+  if (!f) return '—';
+  const texte = echapper(f);
+  if (/type\s*u/i.test(f)) return `<span class="badge typeu">${texte}</span>`;
+  return texte;
+}
 
 let derniereListeLicences = [];
 
@@ -264,7 +278,7 @@ async function chargerLicences(){
     return `<tr>
       <td data-label="Client"><div class="nom">${echapper(l.client_nom)}</div><div class="muted" style="font-size:12px">${echapper(l.contact_nom||'')}${l.contact_nom&&l.contact_telephone?' · ':''}${echapper(l.contact_telephone||'')}</div></td>
       <td data-label="Code"><code>${echapper(l.code)}</code></td>
-      <td data-label="Formule">${echapper(l.formule||'—')}<div class="muted" style="font-size:12px">${formatMontant(l.montant)}</div></td>
+      <td data-label="Formule">${formatFormule(l.formule)}<div class="muted" style="font-size:12px">${formatMontant(l.montant)}</div></td>
       <td data-label="Activée le">${formatDate(l.active_le)}</td>
       <td data-label="Dernier accès">${formatDate(l.derniere_verification)}</td>
       <td data-label="Version app">${echapper(l.version_app || '—')}</td>
@@ -274,6 +288,7 @@ async function chargerLicences(){
         <button class="btn" data-action="modifier" data-code="${echapper(l.code)}">Modifier</button>
         <button class="btn" data-action="toggle" data-code="${echapper(l.code)}" data-active="${l.active}">${l.active ? 'Désactiver' : 'Activer'}</button>
         ${l.appareil_id ? `<button class="btn" data-action="reattribuer" data-code="${echapper(l.code)}">Réattribuer</button>` : ''}
+        <button class="btn danger" data-action="supprimer" data-code="${echapper(l.code)}" data-nom="${echapper(l.client_nom)}">Supprimer</button>
       </div></td>
     </tr>`;
   }).join('');
@@ -285,6 +300,7 @@ async function chargerLicences(){
   zone.querySelectorAll('[data-action="modifier"]').forEach(b => b.addEventListener('click', () => ouvrirFiche(b.dataset.code)));
   zone.querySelectorAll('[data-action="toggle"]').forEach(b => b.addEventListener('click', () => basculerActif(b.dataset.code, b.dataset.active === 'true')));
   zone.querySelectorAll('[data-action="reattribuer"]').forEach(b => b.addEventListener('click', () => reattribuer(b.dataset.code)));
+  zone.querySelectorAll('[data-action="supprimer"]').forEach(b => b.addEventListener('click', () => supprimer(b.dataset.code, b.dataset.nom)));
 }
 
 async function chargerSync(){
@@ -318,6 +334,13 @@ async function basculerActif(code, actifActuel){
 async function reattribuer(code){
   if (!confirm("Libérer l'appareil actuel de ce code ? Il ne fonctionnera plus sur l'ancien appareil ; le même code pourra être saisi sur un nouveau.")) return;
   const { error } = await sb.rpc('admin_licence_reattribuer', { p_code: code });
+  if (error) { alert(error.message); return; }
+  chargerLicences();
+}
+
+async function supprimer(code, nom){
+  if (!confirm(`Supprimer définitivement la fiche de « ${nom} » (code ${code}) ?\n\nIrréversible : la licence et son historique seront effacés.`)) return;
+  const { error } = await sb.rpc('admin_licence_supprimer', { p_code: code });
   if (error) { alert(error.message); return; }
   chargerLicences();
 }
